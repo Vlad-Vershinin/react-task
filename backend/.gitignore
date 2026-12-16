@@ -1,0 +1,42 @@
+# Кэш и скомпилированные файлы Python
+app/__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Виртуальные окружения
+.venv/
+venv/
+env/
+ENV/
+
+# Переменные окружения и секреты
+.env
+.env.*
+!.env.example
+
+# Сборка и дистрибутивы
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Тесты, линтеры и кэш инструментов
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+
+# Базы данных и логи
+*.sqlite3
+*.db
+*.log
+
+# IDE и системные файлы
+.idea/
+.DS_Store
+Thumbs.db

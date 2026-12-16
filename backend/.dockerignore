@@ -1,0 +1,26 @@
+# Виртуальные окружения
+venv/
+.venv/
+env/
+
+# Кэш Python и тестов
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Переменные окружения и локальные БД
+.env
+.env.*
+*.sqlite3
+*.db
+
+# Git и системный мусор
+.git/
+.gitignore
+.DS_Store
+Thumbs.db
+Dockerfile
+.dockerignore
