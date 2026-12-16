@@ -1,8 +1,13 @@
+/**
+ * Панель переключения сортировки над списком карточек.
+ * Подсвечивает активный пункт классом board__sort-item--active.
+ */
+
 import { SortType } from '../types';
 
 interface SortBarProps {
-  currentSort: SortType;
-  onChange: (sort: SortType) => void;
+  currentSort: SortType; // выбранная сейчас сортировка
+  onChange: (sort: SortType) => void; // колбэк при клике по ссылке сортировки
 }
 
 export function SortBar({ currentSort, onChange }: SortBarProps) {
@@ -12,7 +17,7 @@ export function SortBar({ currentSort, onChange }: SortBarProps) {
         href="#"
         className={`board__sort-item ${currentSort === 'default' ? 'board__sort-item--active' : ''}`}
         onClick={(e) => {
-          e.preventDefault();
+          e.preventDefault(); // отменяем переход по # в адресной строке
           onChange('default');
         }}
       >

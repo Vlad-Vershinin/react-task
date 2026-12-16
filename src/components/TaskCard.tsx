@@ -1,12 +1,18 @@
+/**
+ * Карточка задачи в обычном режиме просмотра.
+ * Показывает цветную волну, текст задачи, дату дедлайна и три кнопки управления:
+ * edit (открыть форму редактирования), archive и favorites.
+ */
+
 import { useState } from 'react';
 import { Task } from '../types';
 import { humanizeDueDate, isTaskExpired, isTaskRepeating } from '../utils';
 
 interface TaskCardProps {
   task: Task;
-  onEdit: () => void;
-  onToggleArchive: () => Promise<void>;
-  onToggleFavorite: () => Promise<void>;
+  onEdit: () => void; // переключить карточку в режим редактирования
+  onToggleArchive: () => Promise<void>; // перенести в архив или вернуть из него
+  onToggleFavorite: () => Promise<void>; // добавить в избранное или убрать
 }
 
 export function TaskCard({
@@ -15,6 +21,7 @@ export function TaskCard({
   onToggleArchive,
   onToggleFavorite,
 }: TaskCardProps) {
+  // Если запрос к серверу упал с ошибкой, включаем CSS-анимацию тряски на 600мс
   const [isShaking, setIsShaking] = useState(false);
 
   const shake = () => {
@@ -26,7 +33,7 @@ export function TaskCard({
     try {
       await onToggleArchive();
     } catch {
-      shake();
+      shake(); // при ошибке сети/сервера карточка потрясётся
     }
   };
 
@@ -38,6 +45,7 @@ export function TaskCard({
     }
   };
 
+  // Дополнительные CSS-классы для просроченных и повторяющихся задач (делают карточку красной / меняют волну)
   const deadlineClass = isTaskExpired(task.dueDate) ? 'card--deadline' : '';
   const repeatClass = isTaskRepeating(task.repeating) ? 'card--repeat' : '';
   const shakeClass = isShaking ? 'shake' : '';
@@ -54,6 +62,8 @@ export function TaskCard({
             >
               edit
             </button>
+            {/* Важно: card__btn--disabled здесь только для стиля (перечёркнутая/серая кнопка),
+                настоящий HTML-атрибут disabled ставить нельзя, иначе нельзя будет снять флаг обратно */}
             <button
               type="button"
               className={`card__btn card__btn--archive ${task.isArchive ? 'card__btn--disabled' : ''}`}
@@ -71,6 +81,7 @@ export function TaskCard({
           </div>
 
           <div className="card__color-bar">
+            {/* Ссылка #wave берёт SVG-шаблон волны, спрятанный в index.html */}
             <svg className="card__color-bar-wave" width="100%" height="10">
               <use href="#wave" />
             </svg>

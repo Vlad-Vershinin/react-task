@@ -1,3 +1,9 @@
+/**
+ * Форма создания новой задачи или редактирования уже существующей.
+ * Если проп task не передан — работаем в режиме создания новой задачи.
+ * Если task передан — редактируем готовую задачу и показываем кнопку удаления на сервере.
+ */
+
 import { FormEvent, Fragment, useEffect, useRef, useState } from 'react';
 import flatpickr from 'flatpickr';
 import {
@@ -13,10 +19,10 @@ import {
 import { humanizeDueDate, isTaskRepeating } from '../utils';
 
 interface TaskEditCardProps {
-  task?: Task;
-  onSave: (data: TaskData) => Promise<void>;
-  onDelete?: () => Promise<void>;
-  onCancel: () => void;
+  task?: Task; // необязательный проп: есть при редактировании, отсутствует при создании
+  onSave: (data: TaskData) => Promise<void>; // отправка формы (POST или PATCH)
+  onDelete?: () => Promise<void>; // удаление на сервере (есть только при редактировании)
+  onCancel: () => void; // закрыть форму без сохранения (по Escape или delete у новой задачи)
 }
 
 export function TaskEditCard({
@@ -25,8 +31,10 @@ export function TaskEditCard({
   onDelete,
   onCancel,
 }: TaskEditCardProps) {
+  // Уникальный суффикс для id и name у инпутов, чтобы браузер не путал радиокнопки и чекбоксы
   const idPrefix = task ? task.id : 'new';
 
+  // Локальное состояние всех полей формы (инициализируется значениями задачи или пустыми по умолчанию)
   const [description, setDescription] = useState(task ? task.description : '');
   const [color, setColor] = useState<Color>(task ? task.color : 'black');
   const [dueDate, setDueDate] = useState<Date | null>(task ? task.dueDate : null);
@@ -37,13 +45,17 @@ export function TaskEditCard({
   const [isRepeating, setIsRepeating] = useState(
     task ? isTaskRepeating(task.repeating) : false
   );
+
+  // Флаги состояния запроса — блокируют форму и меняют текст на кнопках
   const [isSaving, setIsSaving] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isShaking, setIsShaking] = useState(false);
 
+  // Ссылка на DOM-элемент <input> для подключения библиотеки календаря flatpickr
   const dateInputRef = useRef<HTMLInputElement>(null);
   const isDisabled = isSaving || isDeleting;
 
+  // Подключаем календарь flatpickr каждый раз, когда пользователь включает выбор даты (isDueDate === true)
   useEffect(() => {
     if (!isDueDate || !dateInputRef.current) {
       return;
@@ -57,11 +69,13 @@ export function TaskEditCard({
       },
     });
 
+    // Функция очистки: при выключении даты или размонтировании формы обязательно уничтожаем календарь
     return () => {
       fp.destroy();
     };
   }, [isDueDate]);
 
+  // Закрытие формы по нажатию клавиши Escape (пока форма не занята сохранением/удалением)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !isDisabled) {
@@ -79,6 +93,7 @@ export function TaskEditCard({
     setTimeout(() => setIsShaking(false), 600);
   };
 
+  // Дата и повтор взаимоисключающие: если включаем дату — выключаем повтор по дням
   const handleToggleDueDate = () => {
     const next = !isDueDate;
     setIsDueDate(next);
@@ -87,6 +102,7 @@ export function TaskEditCard({
     }
   };
 
+  // И наоборот: если включаем повтор по дням — выключаем конкретную дату дедлайна
   const handleToggleRepeating = () => {
     const next = !isRepeating;
     setIsRepeating(next);
@@ -100,12 +116,13 @@ export function TaskEditCard({
   };
 
   const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+    e.preventDefault(); // чтобы браузер не перезагружал страницу при отправке формы
     setIsSaving(true);
     try {
       await onSave({
         color,
         description,
+        // Если переключатель даты/повтора выключен, сбрасываем соответствующие значения перед отправкой
         dueDate: isDueDate ? dueDate : null,
         repeating: isRepeating ? repeating : { ...EMPTY_REPEATING },
         isArchive: task ? task.isArchive : false,
@@ -118,6 +135,7 @@ export function TaskEditCard({
   };
 
   const handleDeleteClick = async () => {
+    // При создании новой задачи кнопка delete просто отменяет создание и закрывает форму
     if (!onDelete) {
       onCancel();
       return;
@@ -132,6 +150,7 @@ export function TaskEditCard({
     }
   };
 
+  // Нельзя сохранить форму, если включена дата, но она не выбрана, или включён повтор, но ни один день не отмечен
   const isSubmitDisabled =
     (isDueDate && dueDate === null) || (isRepeating && !isTaskRepeating(repeating));
 
