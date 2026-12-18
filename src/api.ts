@@ -1,4 +1,4 @@
-import { Color, RepeatingDays, Task, TaskData } from './types';
+import { Color, FilterCounts, FilterType, RepeatingDays, SortType, Task, TaskData } from './types';
 
 const API_URL = 'http://localhost:8000/api/v1/tasks';
 
@@ -35,13 +35,50 @@ function toServer(task: TaskData) {
   };
 }
 
-export async function getTasks(): Promise<Task[]> {
-  const res = await fetch(API_URL);
+export async function getTasks(
+  filter: FilterType = 'all',
+  sort: SortType = 'default'
+): Promise<Task[]> {
+  const params = new URLSearchParams();
+
+  if (filter !== 'all') {
+    params.set('filter', filter);
+  }
+  if (sort === 'date-up') {
+    params.set('sort', 'asc');
+  } else if (sort === 'date-down') {
+    params.set('sort', 'desc');
+  }
+
+  const query = params.toString();
+  const url = query ? `${API_URL}?${query}` : API_URL;
+
+  const res = await fetch(url);
   if (!res.ok) {
     throw new Error('Failed to load tasks');
   }
   const data: ServerTask[] = await res.json();
   return data.map(fromServer);
+}
+
+export async function getFilterCounts(): Promise<FilterCounts> {
+  const [all, overdue, today, favorites, repeating, archive] = await Promise.all([
+    getTasks('all'),
+    getTasks('overdue'),
+    getTasks('today'),
+    getTasks('favorites'),
+    getTasks('repeating'),
+    getTasks('archive'),
+  ]);
+
+  return {
+    all: all.length,
+    overdue: overdue.length,
+    today: today.length,
+    favorites: favorites.length,
+    repeating: repeating.length,
+    archive: archive.length,
+  };
 }
 
 export async function createTask(task: TaskData): Promise<Task> {

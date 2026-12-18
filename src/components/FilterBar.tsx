@@ -1,18 +1,17 @@
 import { Fragment } from 'react';
-import { FILTERS, FilterType, Task } from '../types';
-import { filterTasks } from '../utils';
+import { FILTERS, FilterCounts, FilterType } from '../types';
 
 interface FilterBarProps {
-  tasks: Task[];
+  counts: FilterCounts;
   currentFilter: FilterType;
   onChange: (filter: FilterType) => void;
 }
 
-export function FilterBar({ tasks, currentFilter, onChange }: FilterBarProps) {
+export function FilterBar({ counts, currentFilter, onChange }: FilterBarProps) {
   return (
     <section className="main__filter filter container">
       {FILTERS.map((type) => {
-        const count = filterTasks(tasks, type).length;
+        const count = counts[type];
         const id = `filter__${type}`;
 
         return (

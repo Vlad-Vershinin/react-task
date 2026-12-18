@@ -1,22 +1,24 @@
 import { useEffect, useState } from 'react';
-import { createTask, deleteTask, getTasks, updateTask } from './api';
+import { createTask, deleteTask, getFilterCounts, getTasks, updateTask } from './api';
 import { FilterBar } from './components/FilterBar';
 import { SortBar } from './components/SortBar';
 import { TaskCard } from './components/TaskCard';
 import { TaskEditCard } from './components/TaskEditCard';
 import {
+  EMPTY_COUNTS,
+  FilterCounts,
   FilterType,
   NO_TASKS_TEXT,
   SortType,
   Task,
   TaskData,
 } from './types';
-import { filterTasks, sortTasks } from './utils';
 
 const TASKS_PER_STEP = 8;
 
 export function App() {
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [filterCounts, setFilterCounts] = useState<FilterCounts>(EMPTY_COUNTS);
   const [isLoading, setIsLoading] = useState(true);
   const [isBusy, setIsBusy] = useState(false);
   const [currentFilter, setCurrentFilter] = useState<FilterType>('all');
@@ -26,11 +28,45 @@ export function App() {
   const [isCreating, setIsCreating] = useState(false);
 
   useEffect(() => {
-    getTasks()
-      .then((data) => setTasks(data))
-      .catch(() => setTasks([]))
-      .finally(() => setIsLoading(false));
+    getFilterCounts()
+      .then((counts) => setFilterCounts(counts))
+      .catch(() => setFilterCounts(EMPTY_COUNTS));
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setIsLoading(true);
+
+    getTasks(currentFilter, currentSort)
+      .then((data) => {
+        if (!cancelled) {
+          setTasks(data);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTasks([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentFilter, currentSort]);
+
+  const reloadData = async () => {
+    const [nextTasks, nextCounts] = await Promise.all([
+      getTasks(currentFilter, currentSort),
+      getFilterCounts(),
+    ]);
+    setTasks(nextTasks);
+    setFilterCounts(nextCounts);
+  };
 
   const handleAddNewClick = () => {
     setCurrentFilter('all');
@@ -64,8 +100,8 @@ export function App() {
   const handleCreate = async (data: TaskData) => {
     setIsBusy(true);
     try {
-      const created = await createTask(data);
-      setTasks([created, ...tasks]);
+      await createTask(data);
+      await reloadData();
       setIsCreating(false);
     } finally {
       setIsBusy(false);
@@ -75,8 +111,8 @@ export function App() {
   const handleUpdate = async (id: string, data: TaskData) => {
     setIsBusy(true);
     try {
-      const updated = await updateTask(id, data);
-      setTasks(tasks.map((task) => (task.id === id ? updated : task)));
+      await updateTask(id, data);
+      await reloadData();
       if (editingTaskId === id) {
         setEditingTaskId(null);
       }
@@ -89,7 +125,7 @@ export function App() {
     setIsBusy(true);
     try {
       await deleteTask(id);
-      setTasks(tasks.filter((task) => task.id !== id));
+      await reloadData();
       setEditingTaskId(null);
     } finally {
       setIsBusy(false);
@@ -118,22 +154,20 @@ export function App() {
     });
   };
 
-  const filteredTasks = filterTasks(tasks, currentFilter);
-  const sortedTasks = sortTasks(filteredTasks, currentSort);
-  const visibleTasks = sortedTasks.slice(0, renderedCount);
+  const visibleTasks = tasks.slice(0, renderedCount);
 
   const renderBoard = () => {
     if (isLoading) {
       return <p className="board__no-tasks">Loading...</p>;
     }
 
-    if (sortedTasks.length === 0 && !isCreating) {
+    if (tasks.length === 0 && !isCreating) {
       return <p className="board__no-tasks">{NO_TASKS_TEXT[currentFilter]}</p>;
     }
 
     return (
       <>
-        {sortedTasks.length > 0 && (
+        {tasks.length > 0 && (
           <SortBar currentSort={currentSort} onChange={handleSortChange} />
         )}
 
@@ -174,7 +208,7 @@ export function App() {
           })}
         </div>
 
-        {sortedTasks.length > renderedCount && (
+        {tasks.length > renderedCount && (
           <button
             className="load-more"
             type="button"
@@ -204,7 +238,7 @@ export function App() {
       </section>
 
       <FilterBar
-        tasks={tasks}
+        counts={filterCounts}
         currentFilter={currentFilter}
         onChange={handleFilterChange}
       />

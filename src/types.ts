@@ -46,6 +46,24 @@ export const FILTERS: FilterType[] = [
   'archive',
 ];
 
+export interface FilterCounts {
+  all: number;
+  overdue: number;
+  today: number;
+  favorites: number;
+  repeating: number;
+  archive: number;
+}
+
+export const EMPTY_COUNTS: FilterCounts = {
+  all: 0,
+  overdue: 0,
+  today: 0,
+  favorites: 0,
+  repeating: 0,
+  archive: 0,
+};
+
 export type SortType = 'default' | 'date-up' | 'date-down';
 
 export const EMPTY_REPEATING: RepeatingDays = {
