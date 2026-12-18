@@ -20,10 +20,10 @@ export function App() {
   const [tasks, setTasks] = useState<Task[]>([]);
   const [filterCounts, setFilterCounts] = useState<FilterCounts>(EMPTY_COUNTS);
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [currentFilter, setCurrentFilter] = useState<FilterType>('all');
   const [currentSort, setCurrentSort] = useState<SortType>('default');
-  const [renderedCount, setRenderedCount] = useState(TASKS_PER_STEP);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
 
@@ -37,7 +37,7 @@ export function App() {
     let cancelled = false;
     setIsLoading(true);
 
-    getTasks(currentFilter, currentSort)
+    getTasks(currentFilter, currentSort, TASKS_PER_STEP, 0)
       .then((data) => {
         if (!cancelled) {
           setTasks(data);
@@ -60,18 +60,33 @@ export function App() {
   }, [currentFilter, currentSort]);
 
   const reloadData = async () => {
+    const limit = Math.max(TASKS_PER_STEP, tasks.length);
     const [nextTasks, nextCounts] = await Promise.all([
-      getTasks(currentFilter, currentSort),
+      getTasks(currentFilter, currentSort, limit, 0),
       getFilterCounts(),
     ]);
     setTasks(nextTasks);
     setFilterCounts(nextCounts);
   };
 
+  const handleLoadMore = async () => {
+    setIsLoadingMore(true);
+    try {
+      const moreTasks = await getTasks(
+        currentFilter,
+        currentSort,
+        TASKS_PER_STEP,
+        tasks.length
+      );
+      setTasks([...tasks, ...moreTasks]);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
+
   const handleAddNewClick = () => {
     setCurrentFilter('all');
     setCurrentSort('default');
-    setRenderedCount(TASKS_PER_STEP);
     setEditingTaskId(null);
     setIsCreating(true);
   };
@@ -82,7 +97,6 @@ export function App() {
     }
     setCurrentFilter(filter);
     setCurrentSort('default');
-    setRenderedCount(TASKS_PER_STEP);
     setEditingTaskId(null);
     setIsCreating(false);
   };
@@ -92,7 +106,6 @@ export function App() {
       return;
     }
     setCurrentSort(sort);
-    setRenderedCount(TASKS_PER_STEP);
     setEditingTaskId(null);
     setIsCreating(false);
   };
@@ -154,8 +167,6 @@ export function App() {
     });
   };
 
-  const visibleTasks = tasks.slice(0, renderedCount);
-
   const renderBoard = () => {
     if (isLoading) {
       return <p className="board__no-tasks">Loading...</p>;
@@ -180,7 +191,7 @@ export function App() {
             />
           )}
 
-          {visibleTasks.map((task) => {
+          {tasks.map((task) => {
             if (editingTaskId === task.id) {
               return (
                 <TaskEditCard
@@ -208,13 +219,14 @@ export function App() {
           })}
         </div>
 
-        {tasks.length > renderedCount && (
+        {tasks.length < filterCounts[currentFilter] && (
           <button
             className="load-more"
             type="button"
-            onClick={() => setRenderedCount(renderedCount + TASKS_PER_STEP)}
+            disabled={isLoadingMore}
+            onClick={handleLoadMore}
           >
-            load more
+            {isLoadingMore ? 'loading...' : 'load more'}
           </button>
         )}
       </>

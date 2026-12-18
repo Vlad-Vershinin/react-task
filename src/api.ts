@@ -37,7 +37,9 @@ function toServer(task: TaskData) {
 
 export async function getTasks(
   filter: FilterType = 'all',
-  sort: SortType = 'default'
+  sort: SortType = 'default',
+  limit?: number,
+  offset?: number
 ): Promise<Task[]> {
   const params = new URLSearchParams();
 
@@ -48,6 +50,12 @@ export async function getTasks(
     params.set('sort', 'asc');
   } else if (sort === 'date-down') {
     params.set('sort', 'desc');
+  }
+  if (limit !== undefined) {
+    params.set('limit', String(limit));
+  }
+  if (offset !== undefined) {
+    params.set('offset', String(offset));
   }
 
   const query = params.toString();
