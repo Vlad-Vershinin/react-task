@@ -1,7 +1,7 @@
 /**
  * Главный компонент приложения (корневой экран менеджера задач).
- * Хранит уже отфильтрованный и отсортированный сервером список задач,
- * счётчики фильтров, пагинацию и управляет запросами к API.
+ * Хранит уже отфильтрованные, отсортированные и нарезанные по страницам сервером задачи,
+ * счётчики фильтров и управляет запросами к API (включая догрузку через limit/offset).
  */
 
 import { useEffect, useState } from 'react';
@@ -20,23 +20,24 @@ import {
   TaskData,
 } from './types';
 
-// Сколько задач догружаем за один раз (и показываем при открытии страницы)
+// Сколько задач запрашиваем с сервера за один шаг (первая загрузка и каждый клик по "load more")
 const TASKS_PER_STEP = 8;
 
 export function App() {
-  // Список задач, уже отфильтрованный и отсортированный на бэкенде
+  // Список уже загруженных страниц с задачами (от 1-й страницы и далее)
   const [tasks, setTasks] = useState<Task[]>([]);
-  // Количество задач по каждому фильтру (для панели FilterBar)
+  // Количество задач по каждому фильтру (для панели FilterBar и проверки, осталась ли ещё страница)
   const [filterCounts, setFilterCounts] = useState<FilterCounts>(EMPTY_COUNTS);
-  // true, пока идёт загрузка списка задач с сервера
+  // true, пока грузится первая страница при открытии или смене фильтра/сортировки
   const [isLoading, setIsLoading] = useState(true);
+  // true, пока догружается следующая страница по кнопке "load more"
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
   // true во время отправки POST / PATCH / DELETE — показывает оверлей, чтобы нельзя было кликать дважды
   const [isBusy, setIsBusy] = useState(false);
 
-  // Текущий фильтр, сортировка и количество показанных карточек (для кнопки "load more")
+  // Текущий фильтр и сортировка
   const [currentFilter, setCurrentFilter] = useState<FilterType>('all');
   const [currentSort, setCurrentSort] = useState<SortType>('default');
-  const [renderedCount, setRenderedCount] = useState(TASKS_PER_STEP);
 
   // id задачи, которая сейчас открыта в режиме редактирования (null — ни одна не редактируется)
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
@@ -50,14 +51,14 @@ export function App() {
       .catch(() => setFilterCounts(EMPTY_COUNTS));
   }, []);
 
-  // Каждый раз при смене currentFilter или currentSort запрашиваем новый список у бэкенда
+  // Каждый раз при смене currentFilter или currentSort запрашиваем первую страницу (limit=8, offset=0)
   useEffect(() => {
     // Флаг cancelled защищает от гонки запросов: если пользователь быстро переключил фильтр,
     // ответ от старого запроса будет проигнорирован и не перезапишет свежие данные
     let cancelled = false;
     setIsLoading(true);
 
-    getTasks(currentFilter, currentSort)
+    getTasks(currentFilter, currentSort, TASKS_PER_STEP, 0)
       .then((data) => {
         if (!cancelled) {
           setTasks(data);
@@ -80,47 +81,67 @@ export function App() {
   }, [currentFilter, currentSort]);
 
   /**
-   * Заново загружает с бэкенда текущий список задач и счётчики фильтров.
-   * Вызывается после создания, изменения или удаления задачи, чтобы порядок и цифры
-   * оставались на 100% синхронизированы с сервером.
+   * Заново загружает с бэкенда уже открытые задачи и счётчики фильтров.
+   * Вызывается после создания, изменения или удаления задачи.
+   * limit = Math.max(TASKS_PER_STEP, tasks.length) нужен, чтобы:
+   * 1) не передавать limit=0 (на сервере стоит проверка ge=1);
+   * 2) сохранить все уже догруженные пользователем страницы, если их было больше 8.
    */
   const reloadData = async () => {
+    const limit = Math.max(TASKS_PER_STEP, tasks.length);
     const [nextTasks, nextCounts] = await Promise.all([
-      getTasks(currentFilter, currentSort),
+      getTasks(currentFilter, currentSort, limit, 0),
       getFilterCounts(),
     ]);
     setTasks(nextTasks);
     setFilterCounts(nextCounts);
   };
 
+  /**
+   * Догружает следующую порцию задач с сервера:
+   * просим у бэкенда ещё TASKS_PER_STEP штук начиная с offset = tasks.length
+   * и доклеиваем их в конец текущего списка.
+   */
+  const handleLoadMore = async () => {
+    setIsLoadingMore(true);
+    try {
+      const moreTasks = await getTasks(
+        currentFilter,
+        currentSort,
+        TASKS_PER_STEP,
+        tasks.length
+      );
+      setTasks([...tasks, ...moreTasks]);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
+
   /** Клик по "+ ADD NEW TASK": сбрасываем фильтр на "all", сортировку и открываем форму создания */
   const handleAddNewClick = () => {
     setCurrentFilter('all');
     setCurrentSort('default');
-    setRenderedCount(TASKS_PER_STEP);
     setEditingTaskId(null);
     setIsCreating(true);
   };
 
-  /** Переключение фильтра: сбрасываем сортировку, пагинацию и закрываем все открытые формы */
+  /** Переключение фильтра: сбрасываем сортировку и закрываем все открытые формы */
   const handleFilterChange = (filter: FilterType) => {
     if (filter === currentFilter) {
       return;
     }
     setCurrentFilter(filter);
     setCurrentSort('default');
-    setRenderedCount(TASKS_PER_STEP);
     setEditingTaskId(null);
     setIsCreating(false);
   };
 
-  /** Переключение сортировки: сбрасываем пагинацию к первым 8 задачам и закрываем открытые формы */
+  /** Переключение сортировки: закрываем открытые формы (первую страницу подгрузит useEffect) */
   const handleSortChange = (sort: SortType) => {
     if (sort === currentSort) {
       return;
     }
     setCurrentSort(sort);
-    setRenderedCount(TASKS_PER_STEP);
     setEditingTaskId(null);
     setIsCreating(false);
   };
@@ -188,10 +209,6 @@ export function App() {
     });
   };
 
-  // Задачи уже пришли с сервера отфильтрованными и отсортированными —
-  // остаётся только отрезать первые renderedCount карточек для пагинации
-  const visibleTasks = tasks.slice(0, renderedCount);
-
   /** Выбирает, что показать в основной области доски: загрузку, заглушку или список задач */
   const renderBoard = () => {
     if (isLoading) {
@@ -218,7 +235,8 @@ export function App() {
             />
           )}
 
-          {visibleTasks.map((task) => {
+          {/* Бэкенд уже прислал нужное количество задач (limit/offset), рендерим массив целиком */}
+          {tasks.map((task) => {
             // Если именно эта задача сейчас редактируется — показываем вместо неё форму TaskEditCard
             if (editingTaskId === task.id) {
               return (
@@ -247,14 +265,15 @@ export function App() {
           })}
         </div>
 
-        {/* Кнопка "load more" видна, пока показаны не все полученные с сервера задачи */}
-        {tasks.length > renderedCount && (
+        {/* Кнопка "load more" видна, пока загружено меньше задач, чем всего есть по текущему фильтру */}
+        {tasks.length < filterCounts[currentFilter] && (
           <button
             className="load-more"
             type="button"
-            onClick={() => setRenderedCount(renderedCount + TASKS_PER_STEP)}
+            disabled={isLoadingMore}
+            onClick={handleLoadMore}
           >
-            load more
+            {isLoadingMore ? 'loading...' : 'load more'}
           </button>
         )}
       </>

@@ -1,6 +1,6 @@
 /**
  * Модуль для общения с FastAPI-сервером по HTTP (REST API).
- * Здесь живут все fetch-запросы (получить с фильтром/сортировкой, посчитать счётчики,
+ * Здесь живут все fetch-запросы (получить с фильтром/сортировкой/пагинацией, посчитать счётчики,
  * создать, обновить, удалить задачу) и функции перевода формата данных между сервером и клиентом.
  */
 
@@ -52,15 +52,19 @@ function toServer(task: TaskData) {
 }
 
 /**
- * Загружает с сервера задачи с учётом выбранного фильтра и сортировки (GET /tasks?filter=...&sort=...).
+ * Загружает с сервера задачи с учётом фильтра, сортировки и пагинации
+ * (GET /tasks?filter=...&sort=...&limit=...&offset=...).
  * Важно: FastAPI принимает filter только из списка ["overdue", "today", "favorites", "repeating", "archive"]
  * и sort только "asc" или "desc", поэтому для "all" и "default" эти параметры в URL не добавляем.
+ * limit задаёт сколько задач вернуть, offset — сколько пропустить с начала.
  */
 export async function getTasks(
   filter: FilterType = 'all',
-  sort: SortType = 'default'
+  sort: SortType = 'default',
+  limit?: number,
+  offset?: number
 ): Promise<Task[]> {
-  // URLSearchParams сам аккуратно собирает query-строку вида "filter=overdue&sort=desc"
+  // URLSearchParams сам аккуратно собирает query-строку вида "filter=overdue&limit=8&offset=0"
   const params = new URLSearchParams();
 
   if (filter !== 'all') {
@@ -70,6 +74,12 @@ export async function getTasks(
     params.set('sort', 'asc');
   } else if (sort === 'date-down') {
     params.set('sort', 'desc');
+  }
+  if (limit !== undefined) {
+    params.set('limit', String(limit));
+  }
+  if (offset !== undefined) {
+    params.set('offset', String(offset));
   }
 
   const query = params.toString();
