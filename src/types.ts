@@ -61,6 +61,26 @@ export const FILTERS: FilterType[] = [
   'archive',
 ];
 
+// Количество задач для каждого фильтра (считается на основе ответов бэкенда)
+export interface FilterCounts {
+  all: number;
+  overdue: number;
+  today: number;
+  favorites: number;
+  repeating: number;
+  archive: number;
+}
+
+// Начальные нулевые счётчики до первой загрузки с сервера
+export const EMPTY_COUNTS: FilterCounts = {
+  all: 0,
+  overdue: 0,
+  today: 0,
+  favorites: 0,
+  repeating: 0,
+  archive: 0,
+};
+
 // Варианты сортировки задач: по умолчанию, по возрастанию даты, по убыванию даты
 export type SortType = 'default' | 'date-up' | 'date-down';
 

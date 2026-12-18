@@ -1,10 +1,10 @@
 /**
  * Модуль для общения с FastAPI-сервером по HTTP (REST API).
- * Здесь живут все fetch-запросы (получить, создать, обновить, удалить задачу)
- * и функции перевода формата данных между сервером и React-клиентом.
+ * Здесь живут все fetch-запросы (получить с фильтром/сортировкой, посчитать счётчики,
+ * создать, обновить, удалить задачу) и функции перевода формата данных между сервером и клиентом.
  */
 
-import { Color, RepeatingDays, Task, TaskData } from './types';
+import { Color, FilterCounts, FilterType, RepeatingDays, SortType, Task, TaskData } from './types';
 
 // Базовый адрес эндпоинта задач на локальном FastAPI-бэкенде
 const API_URL = 'http://localhost:8000/api/v1/tasks';
@@ -51,15 +51,61 @@ function toServer(task: TaskData) {
   };
 }
 
-/** Загружает с сервера список всех задач (GET /tasks) */
-export async function getTasks(): Promise<Task[]> {
-  const res = await fetch(API_URL);
+/**
+ * Загружает с сервера задачи с учётом выбранного фильтра и сортировки (GET /tasks?filter=...&sort=...).
+ * Важно: FastAPI принимает filter только из списка ["overdue", "today", "favorites", "repeating", "archive"]
+ * и sort только "asc" или "desc", поэтому для "all" и "default" эти параметры в URL не добавляем.
+ */
+export async function getTasks(
+  filter: FilterType = 'all',
+  sort: SortType = 'default'
+): Promise<Task[]> {
+  // URLSearchParams сам аккуратно собирает query-строку вида "filter=overdue&sort=desc"
+  const params = new URLSearchParams();
+
+  if (filter !== 'all') {
+    params.set('filter', filter);
+  }
+  if (sort === 'date-up') {
+    params.set('sort', 'asc');
+  } else if (sort === 'date-down') {
+    params.set('sort', 'desc');
+  }
+
+  const query = params.toString();
+  const url = query ? `${API_URL}?${query}` : API_URL;
+
+  const res = await fetch(url);
   // fetch не считает HTTP-ошибки (404, 500) исключением сам по себе — проверяем res.ok вручную
   if (!res.ok) {
     throw new Error('Failed to load tasks');
   }
   const data: ServerTask[] = await res.json();
   return data.map(fromServer);
+}
+
+/**
+ * Получает счётчики задач для всех 6 фильтров, запрашивая каждый фильтр у бэкенда.
+ * Promise.all запускает все 6 запросов параллельно, чтобы не ждать их по очереди.
+ */
+export async function getFilterCounts(): Promise<FilterCounts> {
+  const [all, overdue, today, favorites, repeating, archive] = await Promise.all([
+    getTasks('all'),
+    getTasks('overdue'),
+    getTasks('today'),
+    getTasks('favorites'),
+    getTasks('repeating'),
+    getTasks('archive'),
+  ]);
+
+  return {
+    all: all.length,
+    overdue: overdue.length,
+    today: today.length,
+    favorites: favorites.length,
+    repeating: repeating.length,
+    archive: archive.length,
+  };
 }
 
 /** Создаёт новую задачу на сервере (POST /tasks) и возвращает её уже с присвоенным id */

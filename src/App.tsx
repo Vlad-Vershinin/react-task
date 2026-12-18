@@ -1,30 +1,34 @@
 /**
  * Главный компонент приложения (корневой экран менеджера задач).
- * Хранит общий список задач, выбранный фильтр/сортировку, пагинацию и управляет запросами к API.
+ * Хранит уже отфильтрованный и отсортированный сервером список задач,
+ * счётчики фильтров, пагинацию и управляет запросами к API.
  */
 
 import { useEffect, useState } from 'react';
-import { createTask, deleteTask, getTasks, updateTask } from './api';
+import { createTask, deleteTask, getFilterCounts, getTasks, updateTask } from './api';
 import { FilterBar } from './components/FilterBar';
 import { SortBar } from './components/SortBar';
 import { TaskCard } from './components/TaskCard';
 import { TaskEditCard } from './components/TaskEditCard';
 import {
+  EMPTY_COUNTS,
+  FilterCounts,
   FilterType,
   NO_TASKS_TEXT,
   SortType,
   Task,
   TaskData,
 } from './types';
-import { filterTasks, sortTasks } from './utils';
 
 // Сколько задач догружаем за один раз (и показываем при открытии страницы)
 const TASKS_PER_STEP = 8;
 
 export function App() {
-  // Список всех задач с сервера
+  // Список задач, уже отфильтрованный и отсортированный на бэкенде
   const [tasks, setTasks] = useState<Task[]>([]);
-  // true, пока идёт первая загрузка задач при открытии страницы
+  // Количество задач по каждому фильтру (для панели FilterBar)
+  const [filterCounts, setFilterCounts] = useState<FilterCounts>(EMPTY_COUNTS);
+  // true, пока идёт загрузка списка задач с сервера
   const [isLoading, setIsLoading] = useState(true);
   // true во время отправки POST / PATCH / DELETE — показывает оверлей, чтобы нельзя было кликать дважды
   const [isBusy, setIsBusy] = useState(false);
@@ -39,13 +43,55 @@ export function App() {
   // true, если открыта форма создания новой задачи сверху списка
   const [isCreating, setIsCreating] = useState(false);
 
-  // Один раз при первом рендере (пустой массив зависимостей []) загружаем задачи с бэкенда
+  // Один раз при открытии страницы загружаем начальные счётчики для всех фильтров
   useEffect(() => {
-    getTasks()
-      .then((data) => setTasks(data))
-      .catch(() => setTasks([]))
-      .finally(() => setIsLoading(false));
+    getFilterCounts()
+      .then((counts) => setFilterCounts(counts))
+      .catch(() => setFilterCounts(EMPTY_COUNTS));
   }, []);
+
+  // Каждый раз при смене currentFilter или currentSort запрашиваем новый список у бэкенда
+  useEffect(() => {
+    // Флаг cancelled защищает от гонки запросов: если пользователь быстро переключил фильтр,
+    // ответ от старого запроса будет проигнорирован и не перезапишет свежие данные
+    let cancelled = false;
+    setIsLoading(true);
+
+    getTasks(currentFilter, currentSort)
+      .then((data) => {
+        if (!cancelled) {
+          setTasks(data);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTasks([]);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsLoading(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentFilter, currentSort]);
+
+  /**
+   * Заново загружает с бэкенда текущий список задач и счётчики фильтров.
+   * Вызывается после создания, изменения или удаления задачи, чтобы порядок и цифры
+   * оставались на 100% синхронизированы с сервером.
+   */
+  const reloadData = async () => {
+    const [nextTasks, nextCounts] = await Promise.all([
+      getTasks(currentFilter, currentSort),
+      getFilterCounts(),
+    ]);
+    setTasks(nextTasks);
+    setFilterCounts(nextCounts);
+  };
 
   /** Клик по "+ ADD NEW TASK": сбрасываем фильтр на "all", сортировку и открываем форму создания */
   const handleAddNewClick = () => {
@@ -79,12 +125,12 @@ export function App() {
     setIsCreating(false);
   };
 
-  /** Создание новой задачи: отправляем на сервер и добавляем в начало локального списка */
+  /** Создание новой задачи: отправляем на сервер и перезагружаем данные с бэкенда */
   const handleCreate = async (data: TaskData) => {
     setIsBusy(true);
     try {
-      const created = await createTask(data);
-      setTasks([created, ...tasks]);
+      await createTask(data);
+      await reloadData();
       setIsCreating(false);
     } finally {
       // блок finally выполнится в любом случае — даже если сервер вернул ошибку
@@ -92,12 +138,12 @@ export function App() {
     }
   };
 
-  /** Обновление задачи: заменяем обновлённую карточку в массиве и закрываем форму редактирования */
+  /** Обновление задачи: отправляем изменения на сервер, перезагружаем список и закрываем форму */
   const handleUpdate = async (id: string, data: TaskData) => {
     setIsBusy(true);
     try {
-      const updated = await updateTask(id, data);
-      setTasks(tasks.map((task) => (task.id === id ? updated : task)));
+      await updateTask(id, data);
+      await reloadData();
       if (editingTaskId === id) {
         setEditingTaskId(null);
       }
@@ -106,12 +152,12 @@ export function App() {
     }
   };
 
-  /** Удаление задачи: удаляем на сервере и убираем из локального массива */
+  /** Удаление задачи: удаляем на сервере и обновляем список со счётчиками */
   const handleDelete = async (id: string) => {
     setIsBusy(true);
     try {
       await deleteTask(id);
-      setTasks(tasks.filter((task) => task.id !== id));
+      await reloadData();
       setEditingTaskId(null);
     } finally {
       setIsBusy(false);
@@ -142,11 +188,9 @@ export function App() {
     });
   };
 
-  // Производные данные вычисляются прямо при рендере без отдельного state:
-  // 1) фильтруем, 2) сортируем, 3) отрезаем нужное количество для текущей страницы
-  const filteredTasks = filterTasks(tasks, currentFilter);
-  const sortedTasks = sortTasks(filteredTasks, currentSort);
-  const visibleTasks = sortedTasks.slice(0, renderedCount);
+  // Задачи уже пришли с сервера отфильтрованными и отсортированными —
+  // остаётся только отрезать первые renderedCount карточек для пагинации
+  const visibleTasks = tasks.slice(0, renderedCount);
 
   /** Выбирает, что показать в основной области доски: загрузку, заглушку или список задач */
   const renderBoard = () => {
@@ -155,13 +199,13 @@ export function App() {
     }
 
     // Если задач нет, но пользователь нажал "+ ADD NEW TASK", заглушку НЕ показываем — рисуем доску с формой
-    if (sortedTasks.length === 0 && !isCreating) {
+    if (tasks.length === 0 && !isCreating) {
       return <p className="board__no-tasks">{NO_TASKS_TEXT[currentFilter]}</p>;
     }
 
     return (
       <>
-        {sortedTasks.length > 0 && (
+        {tasks.length > 0 && (
           <SortBar currentSort={currentSort} onChange={handleSortChange} />
         )}
 
@@ -203,8 +247,8 @@ export function App() {
           })}
         </div>
 
-        {/* Кнопка "load more" видна, пока показаны не все отсортированные задачи */}
-        {sortedTasks.length > renderedCount && (
+        {/* Кнопка "load more" видна, пока показаны не все полученные с сервера задачи */}
+        {tasks.length > renderedCount && (
           <button
             className="load-more"
             type="button"
@@ -234,7 +278,7 @@ export function App() {
       </section>
 
       <FilterBar
-        tasks={tasks}
+        counts={filterCounts}
         currentFilter={currentFilter}
         onChange={handleFilterChange}
       />

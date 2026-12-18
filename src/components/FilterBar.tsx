@@ -1,24 +1,23 @@
 /**
  * Панель фильтров под шапкой сайта (ALL, OVERDUE, TODAY, FAVORITES, REPEATING, ARCHIVE).
- * Для каждого фильтра считает количество подходящих задач и отключает пустые вкладки.
+ * Отображает счётчики, полученные с бэкенда, и отключает вкладки с 0 задач.
  */
 
 import { Fragment } from 'react';
-import { FILTERS, FilterType, Task } from '../types';
-import { filterTasks } from '../utils';
+import { FILTERS, FilterCounts, FilterType } from '../types';
 
 interface FilterBarProps {
-  tasks: Task[]; // общий список всех задач (чтобы посчитать счётчики для каждого фильтра)
+  counts: FilterCounts; // готовые счётчики по каждому фильтру с бэкенда
   currentFilter: FilterType; // какой фильтр сейчас выбран
   onChange: (filter: FilterType) => void; // колбэк, который вызывается при клике на фильтр
 }
 
-export function FilterBar({ tasks, currentFilter, onChange }: FilterBarProps) {
+export function FilterBar({ counts, currentFilter, onChange }: FilterBarProps) {
   return (
     <section className="main__filter filter container">
       {FILTERS.map((type) => {
-        // Считаем, сколько задач попадает под этот фильтр прямо сейчас
-        const count = filterTasks(tasks, type).length;
+        // Берём количество задач для текущего фильтра из объекта counts
+        const count = counts[type];
         const id = `filter__${type}`;
 
         return (
